@@ -1,16 +1,20 @@
 """Модели приложения «Сад удачи» — слой M в архитектуре MVC.
 
 Каждый класс описывает одну таблицу базы данных. Django сам создаёт SQL
-по этому описанию (команда makemigrations/migrate), поэтому в коде проекта
+по этому описанию (команды makemigrations/migrate), поэтому в коде проекта
 нет ни одной строки ручного SQL.
 
-Связи между таблицами:
+Набор таблиц повторяет исходную схему Supabase: игрок, листки омикудзи,
+конверты, талисманы, купленные талисманы, витрина профиля и демо-платежи.
+Таблицы желаний (wishes / wish_supports) из исходника не переносим: в
+интерфейсе сайта их никогда не было, а рейтинг считался по подаркам.
 
-    User ──< OmikujiDraw          (у игрока много листков, по одному в день)
+Связи:
+
+    User ──< OmikujiDraw          (по одному листку в день)
     User ──< UserTalisman >── Talisman   (купленные талисманы)
-    User ──< ProfilePin   >── Talisman   (три слота витрины профиля)
+    User ──< ProfilePin   >── Talisman   (три слота витрины)
     User ──< Gift >── User               (отправленные и полученные конверты)
-    User ──< Wish ──< WishSupport >── User
     User ──< DemoPayment                 (демо-платежи за монеты)
 """
 import uuid
@@ -28,8 +32,7 @@ class UserManager(BaseUserManager):
 
     Django по умолчанию ищет пользователя по полю `username`. Мы убрали
     это поле (см. класс User) и сказали Django, что идентификатор входа —
-    `email`, поэтому создание пользователя тоже нужно переопределить:
-    `create_user` и `create_superuser` вызываются из форм, команд и админки.
+    `email`, поэтому создание пользователя тоже нужно переопределить.
     """
 
     use_in_migrations = True
@@ -61,9 +64,9 @@ class UserManager(BaseUserManager):
 class User(AbstractUser):
     """Игрок «Сада удачи».
 
-    Наследуемся от AbstractUser: пароль, права, даты входа и флаги уже
-    реализованы Django. Добавляем игровые поля и убираем `username`,
-    потому что вход в исходном сайте был по почте.
+    Наследуемся от AbstractUser: пароль, права и флаги уже реализованы
+    Django. Добавляем игровые поля и убираем `username`, потому что вход
+    в исходном сайте был по почте.
     """
 
     # username = None убирает стандартное поле логина из модели и из формы.
@@ -256,63 +259,6 @@ class Gift(models.Model):
 
     def __str__(self) -> str:
         return f"{self.sender.display_name} → {self.recipient.display_name}: +{self.amount}"
-
-
-class Wish(models.Model):
-    """Желание игрока, которое другие могут поддержать удачей."""
-
-    class Status(models.TextChoices):
-        OPEN = "open", "Открыто"
-        FULFILLED = "fulfilled", "Исполнено"
-
-    author = models.ForeignKey(
-        User, on_delete=models.CASCADE, related_name="wishes", verbose_name="автор"
-    )
-    body = models.TextField("желание")
-    status = models.CharField(
-        "статус", max_length=9, choices=Status.choices, default=Status.OPEN
-    )
-    created_at = models.DateTimeField("создано", auto_now_add=True)
-
-    class Meta:
-        verbose_name = "желание"
-        verbose_name_plural = "желания"
-        ordering = ("-created_at", "-id")
-
-    def __str__(self) -> str:
-        return f"{self.author.display_name}: {self.body[:40]}"
-
-
-class WishSupport(models.Model):
-    """Поддержка желания: перевод удачи от зрителя автору желания."""
-
-    wish = models.ForeignKey(
-        Wish, on_delete=models.CASCADE, related_name="supports", verbose_name="желание"
-    )
-    supporter = models.ForeignKey(
-        User, on_delete=models.CASCADE, related_name="wish_supports",
-        verbose_name="поддержал",
-    )
-    amount = models.PositiveIntegerField(
-        "сколько удачи", validators=[MinValueValidator(1)]
-    )
-    note = models.CharField("записка", max_length=constants.MAX_NOTE, blank=True,
-                            default="")
-    request_id = models.UUIDField("токен запроса", default=uuid.uuid4)
-    created_at = models.DateTimeField("создана", auto_now_add=True)
-
-    class Meta:
-        verbose_name = "поддержка желания"
-        verbose_name_plural = "поддержки желаний"
-        ordering = ("-id",)
-        constraints = [
-            models.UniqueConstraint(
-                fields=("supporter", "request_id"), name="unique_wish_support_request"
-            )
-        ]
-
-    def __str__(self) -> str:
-        return f"{self.supporter.display_name} +{self.amount} к «{self.wish.body[:24]}»"
 
 
 class DemoPayment(models.Model):

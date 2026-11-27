@@ -8,7 +8,7 @@
   <span class="over">縁 &nbsp; / &nbsp; САД УЧАСТНИКА</span>
   <h1>Профиль участника</h1>
 
-  {# Публичная страница: только имя и витрина, без балансов. #}
+  {# Публичная страница: только имя и витрина, без балансов и форм. #}
   <div id="playerBody">
     <div class="profile-heading">
       <span class="profile-stamp" aria-hidden="true">縁</span>
@@ -30,11 +30,6 @@
           {% endif %}
         </div>
       {% endfor %}
-    </div>
-
-    <div class="profile-actions">
-      <a href="{% url 'ranking' %}">К рейтингу щедрых</a>
-      <a href="{% url 'mail' %}?term={{ player.display_name|urlencode }}">Отправить конверт</a>
     </div>
   </div>
 </section>

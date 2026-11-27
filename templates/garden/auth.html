@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+
+{% block title %}{% if mode == 'register' %}Регистрация{% else %}Вход{% endif %} — Сад удачи{% endblock %}
+
+{% block content %}
+<section id="profile">
+  <span class="over">縁 &nbsp; / &nbsp; ЛИЧНЫЙ КАБИНЕТ</span>
+  <h1>Профиль</h1>
+
+  {# Как в исходном сайте: форма входа и регистрации живёт в разделе «Профиль». #}
+  <div id="profileBody">
+    <h2>{% if mode == 'register' %}Регистрация{% else %}Вход{% endif %}</h2>
+
+    <form method="post" action="{% url 'profile' %}">
+      {% csrf_token %}
+      <input type="hidden" name="mode" value="{{ mode }}">
+      {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+
+      {% if auth_form.non_field_errors %}
+        <p class="error">{{ auth_form.non_field_errors|join:" " }}</p>
+      {% endif %}
+
+      {% if mode == 'register' %}
+        <label for="{{ auth_form.display_name.id_for_label }}">Имя</label>
+        {{ auth_form.display_name }}
+        {% if auth_form.display_name.errors %}<p class="error">{{ auth_form.display_name.errors|join:" " }}</p>{% endif %}
+
+        <label for="{{ auth_form.email.id_for_label }}">Почта</label>
+        {{ auth_form.email }}
+        {% if auth_form.email.errors %}<p class="error">{{ auth_form.email.errors|join:" " }}</p>{% endif %}
+        <p class="form-note">{{ auth_form.email.help_text }}</p>
+      {% else %}
+        <label for="{{ auth_form.username.id_for_label }}">Почта</label>
+        {{ auth_form.username }}
+        {% if auth_form.username.errors %}<p class="error">{{ auth_form.username.errors|join:" " }}</p>{% endif %}
+      {% endif %}
+
+      {% if mode == 'register' %}
+        <label for="{{ auth_form.password1.id_for_label }}">Пароль</label>
+        {{ auth_form.password1 }}
+        {% if auth_form.password1.errors %}<p class="error">{{ auth_form.password1.errors|join:" " }}</p>{% endif %}
+
+        <label for="{{ auth_form.password2.id_for_label }}">Пароль ещё раз</label>
+        {{ auth_form.password2 }}
+        {% if auth_form.password2.errors %}<p class="error">{{ auth_form.password2.errors|join:" " }}</p>{% endif %}
+      {% else %}
+        <label for="{{ auth_form.password.id_for_label }}">Пароль</label>
+        {{ auth_form.password }}
+        {% if auth_form.password.errors %}<p class="error">{{ auth_form.password.errors|join:" " }}</p>{% endif %}
+      {% endif %}
+
+      <button type="submit">{% if mode == 'register' %}Создать профиль{% else %}Войти{% endif %}</button>
+      <a class="secondary" href="{% if mode == 'register' %}{% url 'profile' %}{% else %}{% url 'profile' %}?mode=register{% endif %}">
+        {% if mode == 'register' %}Уже есть аккаунт{% else %}Зарегистрироваться{% endif %}
+      </a>
+    </form>
+  </div>
+</section>
+{% endblock %}

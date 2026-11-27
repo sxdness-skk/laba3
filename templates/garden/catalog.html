@@ -9,12 +9,6 @@
   <h1>Талисманы</h1>
   <p>Купи талисман за монеты и закрепи его в профиле.</p>
 
-  {% if discount %}
-    <p class="form-note">
-      Скидка 10 % активна: «Цзинь чань» закреплён в витрине профиля.
-    </p>
-  {% endif %}
-
   <div id="cards" class="grid">
     {% for offer in offers %}
       <article>
@@ -27,23 +21,15 @@
         <p>{{ offer.talisman.effect }}</p>
 
         {% if user.is_authenticated %}
-          {% if offer.owned %}
-            <p class="form-note">Куплено</p>
-          {% else %}
-            {% comment %}
-              Покупка — POST-запрос: код талисмана зашит в адрес, поэтому
-              подделать «какой товар купить» через форму нельзя.
-              Проверка цены и баланса — в services.buy_talisman.
-            {% endcomment %}
-            <form method="post" action="{% url 'buy' offer.talisman.code %}" class="card-buy">
-              {% csrf_token %}
-              <button type="submit">Купить за {{ offer.cost }} монет</button>
-            </form>
-          {% endif %}
+          {# Покупка — POST: код талисмана в адресе, цену и баланс проверяет сервис. #}
+          <form method="post" action="{% url 'buy' offer.talisman.code %}" class="card-buy">
+            {% csrf_token %}
+            <button type="submit"{% if offer.owned %} disabled{% endif %}>
+              {% if offer.owned %}Куплено{% else %}Купить за {{ offer.cost }} монет{% endif %}
+            </button>
+          </form>
         {% else %}
-          <a class="button-link" href="{% url 'login' %}?next={% url 'catalog' %}">
-            Войти для покупки · {{ offer.cost }} монет
-          </a>
+          <a href="{% url 'profile' %}">Войти для покупки · {{ offer.cost }} монет</a>
         {% endif %}
       </article>
     {% endfor %}

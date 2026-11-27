@@ -17,7 +17,6 @@ from garden.models import (
     ProfilePin,
     Talisman,
     UserTalisman,
-    Wish,
 )
 
 User = get_user_model()
@@ -76,9 +75,9 @@ class DrawTests(TestCase):
                     reward=20,
                 )
 
-    def test_trial_draw_does_not_touch_balance(self):
+    def test_random_fortune_does_not_touch_balance(self):
         for _ in range(5):
-            services.trial_fortune()
+            services.random_fortune()
         self.user.refresh_from_db()
         self.assertEqual(self.user.luck_balance, 0)
         self.assertEqual(OmikujiDraw.objects.count(), 0)
@@ -333,36 +332,26 @@ class TopUpTests(TestCase):
 
 
 class RankingTests(TestCase):
-    """Рейтинг щедрости: подарки + поддержка желаний, порядок, лимит."""
+    """Рейтинг щедрости: подаренная удача, порядок, лимит."""
 
     def setUp(self):
         self.generous = make_user("g@example.com", "Щедрый", luck_balance=500)
-        self.kind = make_user("k@example.com", "Добрый", luck_balance=500)
         self.quiet = make_user("q@example.com", "Тихий")
         self.needy = make_user("n@example.com", "Мечтатель")
 
-    def test_ranking_sums_gifts_and_supports(self):
+    def test_ranking_counts_gifts(self):
         Gift.objects.create(
             sender=self.generous,
             recipient=self.quiet,
             amount=100,
             request_id="dddddddd-dddd-dddd-dddd-dddddddddddd",
         )
-        wish = Wish.objects.create(author=self.needy, body="Хочу сдать сессию без долгов")
-        services.support_wish(
-            supporter=self.kind,
-            wish_id=wish.pk,
-            amount=40,
-            note="Держись",
-            request_id="eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
-        )
 
         rows = services.generosity_ranking()
         totals = {row["user"].pk: row["total"] for row in rows}
         self.assertEqual(totals[self.generous.pk], 100)
-        self.assertEqual(totals[self.kind.pk], 40)
-        # Порядок: больше всех подарил — первый.
         self.assertEqual(rows[0]["user"].pk, self.generous.pk)
+        # Получатель подарка в рейтинг не попадает: он не дарил.
         self.assertNotIn(self.quiet.pk, totals)
 
     def test_ranking_is_empty_without_gifts(self):
@@ -401,61 +390,6 @@ class SearchTests(TestCase):
 
     def test_term_longer_than_limit(self):
         self.assertEqual(services.find_players("я" * 33, viewer=self.viewer), [])
-
-
-class WishTests(TestCase):
-    """Желания: создание и поддержка."""
-
-    def setUp(self):
-        self.author = make_user("author@example.com", "Автор")
-        self.supporter = make_user("support@example.com", "Помощник", luck_balance=100)
-
-    def test_create_wish_validates_length(self):
-        with self.assertRaisesMessage(services.DomainError, "подробнее"):
-            services.create_wish(author=self.author, body="коротко")
-
-        wish = services.create_wish(author=self.author, body="Хочу выучить японский язык")
-        self.assertEqual(wish.status, Wish.Status.OPEN)
-
-    def test_support_moves_luck_and_is_idempotent(self):
-        wish = Wish.objects.create(author=self.author, body="Хочу поехать в Киото весной")
-        token = "ffffffff-ffff-ffff-ffff-ffffffffffff"
-        for _ in range(2):
-            services.support_wish(
-                supporter=self.supporter,
-                wish_id=wish.pk,
-                amount=25,
-                note="",
-                request_id=token,
-            )
-        self.supporter.refresh_from_db()
-        self.author.refresh_from_db()
-        self.assertEqual(self.supporter.luck_balance, 75)
-        self.assertEqual(self.author.luck_balance, 25)
-
-    def test_cannot_support_own_wish(self):
-        wish = Wish.objects.create(author=self.author, body="Своё желание на удачу")
-        with self.assertRaisesMessage(services.DomainError, "Своё желание"):
-            services.support_wish(
-                supporter=self.author,
-                wish_id=wish.pk,
-                amount=5,
-                note="",
-                request_id="99999999-9999-9999-9999-999999999999",
-            )
-
-    def test_cannot_support_fulfilled_wish(self):
-        wish = Wish.objects.create(
-            author=self.author, body="Уже исполнилось", status=Wish.Status.FULFILLED
-        )
-        with self.assertRaisesMessage(services.DomainError, "исполнено"):
-            services.support_wish(
-                supporter=self.supporter,
-                wish_id=wish.pk,
-                amount=5,
-                note="",
-                request_id="12345678-1234-1234-1234-123456789012",
-            )
 
 
 class TodayTests(TestCase):

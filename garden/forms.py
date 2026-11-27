@@ -272,6 +272,9 @@ class PinForm(forms.Form):
         label="Талисман",
         required=False,
         choices=[("", "Снять талисман")],
+        # data-autopin — крючок для profile.js: смена значения сразу
+        # отправляет форму, как было в исходном сайте (без кнопки «Сохранить»).
+        widget=forms.Select(attrs={"data-autopin": "1"}),
     )
 
     def __init__(self, *args, owned=None, **kwargs):
@@ -282,36 +285,4 @@ class PinForm(forms.Form):
             options.append((talisman.pk, talisman.name))
         # choices — атрибут поля, а не формы.
         self.fields["talisman"].choices = options
-
-
-class WishForm(forms.Form):
-    """Новое желание."""
-
-    body = forms.CharField(
-        label="Желание",
-        max_length=500,
-        widget=forms.Textarea(
-            attrs={"rows": 3, "maxlength": 500, "placeholder": "Чего ты хочешь?"}
-        ),
-    )
-
-
-class SupportWishForm(forms.Form):
-    """Поддержка чужого желания удачей."""
-
-    amount = forms.IntegerField(
-        label="Сколько удачи",
-        min_value=1,
-        max_value=constants.MAX_AMOUNT,
-        widget=forms.NumberInput(attrs={"min": 1, "step": 1}),
-    )
-    note = forms.CharField(
-        label="Записка",
-        required=False,
-        max_length=constants.MAX_NOTE,
-        widget=forms.TextInput(attrs={"maxlength": constants.MAX_NOTE}),
-    )
-    request_id = forms.UUIDField(
-        widget=forms.HiddenInput, initial=uuid.uuid4, required=False
-    )
 

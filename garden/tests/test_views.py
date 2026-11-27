@@ -9,8 +9,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.urls import reverse
 
-from garden import constants, services
-from garden.models import Gift, OmikujiDraw, Talisman, UserTalisman, Wish
+from garden.models import Gift, OmikujiDraw, Talisman, UserTalisman
 
 User = get_user_model()
 
@@ -24,7 +23,8 @@ class PublicPagesTests(TestCase):
     """Страницы, открытые без входа."""
 
     def test_pages_open_for_guest(self):
-        for name in ("home", "catalog", "ranking", "wishes"):
+        # mail и donate гостю тоже доступны — с приглашением войти.
+        for name in ("home", "catalog", "ranking", "mail", "donate", "profile"):
             with self.subTest(page=name):
                 response = self.client.get(reverse(name))
                 self.assertEqual(response.status_code, 200)
@@ -34,31 +34,88 @@ class PublicPagesTests(TestCase):
         self.assertContains(response, "Выбрать листок")
         # Кнопка — submit внутри формы, поэтому сценарий работает и без JS.
         self.assertContains(response, 'action="/draw/"')
-        self.assertContains(response, 'name="slip"')
 
     def test_catalog_lists_all_talismans(self):
         response = self.client.get(reverse("catalog"))
         for talisman in Talisman.objects.all():
             self.assertContains(response, talisman.name)
 
+    def test_guest_sees_gates(self):
+        self.assertContains(self.client.get(reverse("mail")),
+                            "Войди, чтобы отправлять и получать удачу")
+        self.assertContains(self.client.get(reverse("donate")), "Войди для пополнения")
+
     def test_404_page(self):
         response = self.client.get("/no-such-page/")
         self.assertEqual(response.status_code, 404)
 
 
-class AuthRequiredTests(TestCase):
-    """Закрытые страницы отправляют гостя на вход."""
+class AuthPageTests(TestCase):
+    """Вход и регистрация живут на /profile/, как в исходном сайте."""
 
-    def test_private_pages_redirect_to_login(self):
-        for name in ("profile", "mail", "donate"):
-            with self.subTest(page=name):
-                response = self.client.get(reverse(name))
-                self.assertEqual(response.status_code, 302)
-                self.assertIn(reverse("login"), response["Location"])
+    def test_guest_sees_login_form(self):
+        response = self.client.get(reverse("profile"))
+        self.assertContains(response, "Вход")
+        self.assertContains(response, 'name="username"')
 
-    def test_search_endpoint_requires_login(self):
-        response = self.client.get(reverse("search_players"), {"term": "a"})
+    def test_register_mode(self):
+        response = self.client.get(reverse("profile"), {"mode": "register"})
+        self.assertContains(response, "Регистрация")
+        self.assertContains(response, 'name="display_name"')
+
+    def test_register_creates_and_logs_in(self):
+        response = self.client.post(
+            reverse("profile"),
+            {
+                "mode": "register",
+                "display_name": "Новый",
+                "email": "new@example.com",
+                "password1": "Sakura2026",
+                "password2": "Sakura2026",
+            },
+        )
         self.assertEqual(response.status_code, 302)
+        user = User.objects.get(email="new@example.com")
+        self.assertEqual(user.display_name, "Новый")
+        self.assertEqual(int(self.client.session["_auth_user_id"]), user.pk)
+
+    def test_duplicate_email_is_rejected(self):
+        make_user("dup@example.com", "Первый")
+        response = self.client.post(
+            reverse("profile"),
+            {
+                "mode": "register",
+                "display_name": "Второй",
+                "email": "DUP@example.com",
+                "password1": "Sakura2026",
+                "password2": "Sakura2026",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "уже зарегистрирован")
+        self.assertEqual(User.objects.filter(email="dup@example.com").count(), 1)
+
+    def test_login_email_is_case_insensitive(self):
+        """Почта при входе нормализуется: Ivan@Mail.ru = ivan@mail.ru."""
+        make_user("case@example.com", "Регистр")
+        response = self.client.post(
+            reverse("profile"),
+            {"mode": "login", "username": "Case@Example.COM", "password": "Passw0rd!23"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(self.client.session.get("_auth_user_id"))
+
+    def test_logout(self):
+        make_user("login@example.com", "Входящий")
+        self.client.post(
+            reverse("profile"),
+            {"mode": "login", "username": "login@example.com", "password": "Passw0rd!23"},
+        )
+        self.assertTrue(self.client.session.get("_auth_user_id"))
+
+        response = self.client.post(reverse("logout"))
+        self.assertEqual(response.status_code, 302)
+        self.assertNotIn("_auth_user_id", self.client.session)
 
 
 class DrawViewTests(TestCase):
@@ -71,13 +128,24 @@ class DrawViewTests(TestCase):
         # Метод GET для действия не годится: 405 Method Not Allowed.
         self.assertEqual(self.client.get(reverse("draw")).status_code, 405)
 
-    def test_guest_trial_draw_is_not_saved(self):
-        # follow=True: view делает redirect по паттерну POST-Redirect-GET,
-        # и тест идёт по нему на главную, где уже показан результат.
+    def test_guest_gets_json_and_nothing_is_saved(self):
+        response = self.client.post(
+            reverse("draw"),
+            {"slip": "2"},
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertFalse(payload["saved"])
+        self.assertIsNone(payload["reward"])
+        self.assertEqual(payload["slip"], "2")
+        self.assertEqual(OmikujiDraw.objects.count(), 0)
+
+    def test_guest_without_js_gets_redirect_and_text(self):
         response = self.client.post(reverse("draw"), {"slip": "2"}, follow=True)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(OmikujiDraw.objects.count(), 0)
-        self.assertContains(response, "Пробный листок")
+        self.assertContains(response, "Твой листок:")
 
     def test_member_draw_saves_and_rewards(self):
         self.client.force_login(self.user)
@@ -89,7 +157,21 @@ class DrawViewTests(TestCase):
         self.assertEqual(self.user.luck_balance, draw.reward)
         self.assertContains(response, "Следующий ежедневный листок")
 
-    def test_second_post_returns_same_draw(self):
+    def test_member_draw_json(self):
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse("draw"),
+            {"slip": "3"},
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+        payload = response.json()
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(payload["saved"])
+        self.assertEqual(payload["slip"], "3")
+        self.assertGreater(payload["reward"], 0)
+        self.assertEqual(OmikujiDraw.objects.filter(user=self.user).count(), 1)
+
+    def test_second_draw_same_day_returns_same(self):
         self.client.force_login(self.user)
         self.client.post(reverse("draw"), {"slip": "1"})
         self.user.refresh_from_db()
@@ -106,7 +188,7 @@ class DrawViewTests(TestCase):
         response = self.client.get(reverse("home"))
         draw = OmikujiDraw.objects.get(user=self.user)
         self.assertContains(response, draw.fortune.title)
-        self.assertContains(response, "Посмотреть листок")
+        self.assertContains(response, 'data-has-card="1"')
 
 
 class ShopViewTests(TestCase):
@@ -155,7 +237,7 @@ class ProfileTests(TestCase):
         response = self.client.post(
             reverse("set_pin"), {"slot": "2", "talisman": "frog"}, follow=True
         )
-        self.assertContains(response, "Витрина обновлена")
+        self.assertEqual(response.status_code, 200)
         self.assertEqual(self.user.pins.count(), 1)
         self.assertEqual(self.user.pins.first().slot, 2)
 
@@ -174,6 +256,7 @@ class ProfileTests(TestCase):
         response = self.client.get(reverse("player", args=[self.user.pk]))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, self.frog.name)
+        self.assertNotContains(response, "Монеты")
 
 
 class MailTests(TestCase):
@@ -191,12 +274,17 @@ class MailTests(TestCase):
         self.assertEqual(payload["results"][0]["id"], self.recipient.pk)
         self.assertEqual(payload["results"][0]["nickname"], "Получатель")
 
+    def test_search_requires_login(self):
+        self.assertEqual(
+            self.client.get(reverse("search_players"), {"term": "a"}).status_code, 302
+        )
+
     def test_send_envelope(self):
         self.client.force_login(self.sender)
         response = self.client.post(
             reverse("send_envelope"),
             {
-                "recipient": str(self.recipient.pk),
+                "recipient": self.recipient.pk,
                 "amount": "40",
                 "note": "Удачи!",
                 "request_id": "aaaaaaaa-1111-1111-1111-111111111111",
@@ -228,7 +316,7 @@ class MailTests(TestCase):
         response = self.client.post(
             reverse("send_envelope"),
             {
-                "recipient": str(self.sender.pk),
+                "recipient": self.sender.pk,
                 "amount": "1",
                 "note": "",
                 "request_id": "cccccccc-1111-1111-1111-111111111111",
@@ -283,88 +371,6 @@ class DonateTests(TestCase):
         self.user.refresh_from_db()
         self.assertEqual(self.user.coin_balance, 0)
         self.assertContains(response, "текущий или будущий месяц")
-
-
-class AuthTests(TestCase):
-    """Регистрация, вход и выход."""
-
-    def test_register_creates_and_logs_in(self):
-        response = self.client.post(
-            reverse("register"),
-            {
-                "display_name": "Новый",
-                "email": "new@example.com",
-                "password1": "Tr9#qwePLM",
-                "password2": "Tr9#qwePLM",
-            },
-        )
-        self.assertEqual(response.status_code, 302)
-        user = User.objects.get(email="new@example.com")
-        self.assertEqual(user.display_name, "Новый")
-        # После регистрации игрок сразу авторизован.
-        self.assertEqual(int(self.client.session["_auth_user_id"]), user.pk)
-
-    def test_duplicate_email_is_rejected(self):
-        make_user("dup@example.com", "Первый")
-        response = self.client.post(
-            reverse("register"),
-            {
-                "display_name": "Второй",
-                "email": "DUP@example.com",
-                "password1": "Tr9#qwePLM",
-                "password2": "Tr9#qwePLM",
-            },
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "уже зарегистрирован")
-        self.assertEqual(User.objects.filter(email="dup@example.com").count(), 1)
-
-    def test_login_email_is_case_insensitive(self):
-        """Почта при входе нормализуется: Ivan@Mail.ru = ivan@mail.ru."""
-        make_user("case@example.com", "Регистр")
-        response = self.client.post(
-            reverse("login"), {"username": "Case@Example.COM", "password": "Passw0rd!23"}
-        )
-        self.assertEqual(response.status_code, 302)
-        self.assertTrue(self.client.session.get("_auth_user_id"))
-
-    def test_login_and_logout(self):
-        user = make_user("login@example.com", "Входящий")
-
-        response = self.client.post(
-            reverse("login"), {"username": "login@example.com", "password": "Passw0rd!23"}
-        )
-        self.assertEqual(response.status_code, 302)
-        self.assertTrue(self.client.session.get("_auth_user_id"))
-
-        response = self.client.post(reverse("logout"))
-        self.assertEqual(response.status_code, 302)
-        self.assertNotIn("_auth_user_id", self.client.session)
-        self.assertTrue(user.pk)
-
-
-class WishesTests(TestCase):
-    """Стена желаний: создание и ограничение списка."""
-
-    def setUp(self):
-        self.user = make_user("wish@example.com", "Мечтатель")
-
-    def test_create_wish(self):
-        self.client.force_login(self.user)
-        response = self.client.post(
-            reverse("wishes"),
-            {"body": "Хочу увидеть цветение сакуры в Киото"},
-            follow=True,
-        )
-        self.assertContains(response, "Желание добавлено")
-        self.assertEqual(Wish.objects.filter(author=self.user).count(), 1)
-
-    def test_list_is_limited(self):
-        """На стене не больше WISHES_PAGE_SIZE карточек."""
-        for index in range(constants.WISHES_PAGE_SIZE + 5):
-            Wish.objects.create(author=self.user, body=f"Желание номер {index} на удачу")
-        rows = services.wishes_with_totals(only_open=True)
-        self.assertEqual(len(rows), constants.WISHES_PAGE_SIZE)
 
 
 class CsrfTests(TestCase):

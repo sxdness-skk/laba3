@@ -18,8 +18,6 @@ from .models import (
     Talisman,
     User,
     UserTalisman,
-    Wish,
-    WishSupport,
 )
 from .forms import RegisterForm
 
@@ -108,24 +106,6 @@ class GiftAdmin(admin.ModelAdmin):
     search_fields = ("sender__display_name", "recipient__display_name")
     autocomplete_fields = ("sender", "recipient")
     # Токен запроса — служебное поле, в списке он не нужен.
-    exclude = ("request_id",)
-
-
-@admin.register(Wish)
-class WishAdmin(admin.ModelAdmin):
-    """Желания игроков."""
-
-    list_display = ("author", "body", "status", "created_at")
-    list_filter = ("status",)
-    search_fields = ("author__display_name", "body")
-
-
-@admin.register(WishSupport)
-class WishSupportAdmin(admin.ModelAdmin):
-    """Поддержка желаний."""
-
-    list_display = ("wish", "supporter", "amount", "created_at")
-    search_fields = ("supporter__display_name", "wish__body")
     exclude = ("request_id",)
 
 

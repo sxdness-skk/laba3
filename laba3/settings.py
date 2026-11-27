@@ -96,7 +96,7 @@ DATABASES = {
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
-     "OPTIONS": {"min_length": 8}},
+     "OPTIONS": {"min_length": 6}},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
@@ -121,7 +121,8 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # Своя модель пользователя: у неё есть имя, удача и монеты.
 AUTH_USER_MODEL = "garden.User"
 
-# Куда отправлять гостя, которому нужен вход, и куда возвращать после входа/выхода.
-LOGIN_URL = "login"
+# Куда отправлять гостя, которому нужен вход, и куда возвращать после входа.
+# Вход и регистрация живут на странице профиля — как в исходном сайте,
+# поэтому отдельного адреса /login/ нет.
+LOGIN_URL = "profile"
 LOGIN_REDIRECT_URL = "profile"
-LOGOUT_REDIRECT_URL = "home"

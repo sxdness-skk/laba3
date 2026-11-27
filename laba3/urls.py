@@ -21,7 +21,3 @@ urlpatterns = [
 # делает веб-сервер после команды collectstatic).
 if settings.DEBUG:
     urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
-
-# Свои страницы ошибок: шаблоны 404.html и 500.html в корне папки templates.
-handler404 = "garden.views.handler404"
-handler500 = "garden.views.handler500"

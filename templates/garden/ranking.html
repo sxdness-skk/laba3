@@ -8,22 +8,16 @@
   <h1>Самые щедрые</h1>
   <p>Подаренная удача и поддержка чужих желаний.</p>
 
-  <div id="rankingBody">
+  <div id="rankingBody" aria-live="polite">
     {% if rows %}
       <ol class="ranking-list">
         {% for row in rows %}
           <li>
-            {# Ссылка ведёт на публичный профиль: имя + витрина талисманов. #}
             <a href="{% url 'player' row.user.pk %}">{{ row.user.display_name }}</a>
             <strong>{{ row.total }} удачи</strong>
           </li>
         {% endfor %}
       </ol>
-    {% else %}
-      <p class="form-note">
-        Пока никто не отправлял удачу. Стань первым — загляни в
-        <a href="{% url 'mail' %}">красные конверты</a>.
-      </p>
     {% endif %}
   </div>
 </section>

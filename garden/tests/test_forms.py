@@ -14,7 +14,6 @@ from garden.forms import (
     RegisterForm,
     SendEnvelopeForm,
     TopUpForm,
-    WishForm,
 )
 from garden.models import Talisman, User
 
@@ -151,7 +150,8 @@ class SendEnvelopeFormTests(TestCase):
         form = SendEnvelopeForm(data=self.data(note="я" * 281))
         self.assertFalse(form.is_valid())
 
-    def test_bad_uuid(self):
+    def test_bad_recipient(self):
+        # Получатель — целое число (id игрока), строка не подойдёт.
         form = SendEnvelopeForm(data=self.data(recipient="not-a-uuid"))
         self.assertFalse(form.is_valid())
         self.assertIn("recipient", form.errors)
@@ -179,14 +179,10 @@ class PinFormTests(TestCase):
 
 
 class SimpleFormsTests(TestCase):
-    """Мелкие формы: выбор листка и текст желания."""
+    """Мелкие формы: выбор листка."""
 
     def test_draw_form_accepts_empty_slip(self):
         # Поле необязательное: даже если скрипт не успел подставить номер,
         # форма останется валидной.
         form = DrawForm(data={})
         self.assertTrue(form.is_valid())
-
-    def test_wish_form_checks_max_length(self):
-        form = WishForm(data={"body": "я" * 501})
-        self.assertFalse(form.is_valid())

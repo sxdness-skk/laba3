@@ -1,29 +1,24 @@
 """Игровая логика «Сада удачи» — «сердце» приложения.
 
-В исходной версии на JavaScript вся эта логика лежала в SQL-функциях
-Supabase (draw_today, send_envelope, buy_talisman, shop_offers и др.),
-то есть выполнялась внутри базы данных. В Django-версии такие правила
-перенесены в отдельный модуль сервисов: views.py принимает HTTP-запрос,
-проверяет форму и вызывает функцию отсюда, а та уже работает с моделями.
+В исходной версии эта логика лежала в SQL-функциях Supabase
+(draw_today, send_envelope, buy_talisman, shop_offers и др.), то есть
+выполнялась внутри базы. Здесь те же правила записаны обычным Python:
+views.py принимает HTTP-запрос и вызывает функцию отсюда, а та работает
+с моделями.
 
 Зачем отдельный слой:
-  * одно правило живёт в одном месте — его вызывают и страница, и админка,
-    и автотесты;
+  * правило живёт в одном месте — его вызывают страница, админка и тесты;
   * транзакции и блокировки описаны рядом с правилом, а не размазаны по view;
   * view остаётся коротким: «проверил форму → вызвал сервис → показал ответ».
 
 Все изменяющие функции помечены @transaction.atomic: либо выполняются все
-запросы к базе, либо ни один. Денежные операции дополнительно берут
-select_for_update() — блокировку строки игрока до конца транзакции,
-иначе два одновременных запроса могут списать удачу дважды.
+запросы к базе, либо ни один.
 
 Важное ограничение SQLite: строковых блокировок (SELECT ... FOR UPDATE)
-в ней нет, и Django молча превращает select_for_update() в обычный SELECT.
-Поэтому на SQLite защита от гонок держится не на блокировках, а на
-ограничениях схемы (UNIQUE-индексы, CHECK) и на условных UPDATE вроде
-«списать, если хватает». На PostgreSQL или MySQL те же строки кода
-начинают работать буквально — это и есть смысл ORM: код не меняется,
-меняется уровень гарантий базы.
+в ней нет, и Django превращает select_for_update() в обычный SELECT.
+Поэтому на SQLite защита держится не на блокировках, а на ограничениях
+схемы (UNIQUE, CHECK) и на условных UPDATE вида «списать, если хватает».
+На PostgreSQL/MySQL тот же код начинает работать буквально.
 """
 from __future__ import annotations
 
@@ -46,12 +41,9 @@ from .models import (
     Talisman,
     User,
     UserTalisman,
-    Wish,
-    WishSupport,
 )
 
-# Часовой пояс, по которому определяется «сегодня». Вынесен в константу,
-# чтобы и сервис, и тесты считали день одинаково.
+# Часовой пояс, по которому определяется «сегодня».
 GARDEN_TZ = ZoneInfo("Asia/Vladivostok")
 
 
@@ -82,33 +74,23 @@ def random_fortune() -> tuple[str, int]:
     return code, constants.FORTUNES[code].reward
 
 
-def trial_fortune() -> tuple[str, int]:
-    """Пробный листок для гостя или для «поиграться» после дневного.
-
-    Ничего не сохраняет и удачу не начисляет — это демонстрация механики.
-    """
-    return random_fortune()
-
-
 @transaction.atomic
 def draw_today(user: User) -> OmikujiDraw:
     """Выдаёт листок на сегодня или возвращает уже вытянутый.
 
     Порядок действий:
-      1. блокируем строку игрока (select_for_update) — два вклада
-         одновременно не смогут вытянуть два листка;
+      1. блокируем строку игрока — два одновременных запроса не создадут
+         два листка (на SQLite не блокирует, но там спасает UNIQUE ниже);
       2. ищем запись за сегодня;
       3. если её нет — создаём и начисляем удачу.
     Повторный вызов в тот же день вернёт тот же листок и ничего не добавит.
     """
-    # Шаг 1. Блокировка: на PostgreSQL/MySQL вторая транзакция подождёт,
-    # пока эта не завершится (на SQLite это no-op — там спасает UNIQUE ниже).
     User.objects.select_for_update().get(pk=user.pk)
 
     day = today_in_garden()
     code, reward = random_fortune()
 
-    # Шаг 2-3. get_or_create полагается на уникальный индекс (user, day):
+    # get_or_create полагается на уникальный индекс (user, day):
     # если запись уже есть, created=False и баланс не меняется.
     draw, created = OmikujiDraw.objects.get_or_create(
         user=user,
@@ -252,23 +234,19 @@ def find_players(term: str, *, viewer: User | None = None) -> list[User]:
 
 
 def generosity_ranking(limit: int = constants.RANKING_LIMIT) -> list[dict]:
-    """Строит рейтинг щедрости: подарки + поддержка желаний.
+    """Строит рейтинг щедрости: сколько удачи подарил каждый игрок.
 
-    Считаем двумя групповыми запросами (SUM по отправителям), затем
-    складываем результаты в словарь {id игрока: сумма}. Так проще читать,
-    чем один большой JOIN с UNION, и работает одинаково на любой СУБД.
+    Один групповой запрос (SUM по отправителям) превращается в
+    SELECT sender_id, SUM(amount) ... GROUP BY sender_id. Затем одним
+    запросом достаём игроков — без N+1.
     """
     totals: dict[int, int] = defaultdict(int)
-
     for row in Gift.objects.values("sender_id").annotate(total=Sum("amount")):
         totals[row["sender_id"]] += row["total"]
-    for row in WishSupport.objects.values("supporter_id").annotate(total=Sum("amount")):
-        totals[row["supporter_id"]] += row["total"]
 
     if not totals:
         return []
 
-    # Один запрос за всеми игроками вместо N запросов в цикле.
     users = User.objects.in_bulk(list(totals))
     rows = [
         {"user": users[user_id], "total": total}
@@ -294,8 +272,7 @@ def price_for(user: User, talisman: Talisman, *, discount: bool | None = None) -
     150 * 0,9 = 135, 50 * 0,9 = 45.
 
     Параметр discount позволяет посчитать признак скидки один раз на всю
-    витрину: иначе каждый вызов делал бы собственный запрос к базе
-    (проблема N+1) — шесть товаров, шесть лишних запросов.
+    витрину: иначе каждый вызов делал бы собственный запрос к базе.
     """
     if discount is None:
         discount = has_discount(user)
@@ -414,103 +391,3 @@ def pins_by_slot(user: User) -> dict[int, Talisman]:
         pin.slot: pin.talisman
         for pin in ProfilePin.objects.filter(user=user).select_related("talisman")
     }
-
-
-def create_wish(*, author: User, body: str) -> Wish:
-    """Создаёт желание после проверки текста."""
-    body = (body or "").strip()
-    if len(body) < 10:
-        raise DomainError("Опиши желание подробнее — минимум 10 символов.")
-    if len(body) > 500:
-        raise DomainError("Слишком длинное желание — максимум 500 символов.")
-    return Wish.objects.create(author=author, body=body)
-
-
-def support_wish(
-    *, supporter: User, wish_id: int, amount: int, note: str, request_id
-) -> WishSupport:
-    """Поддерживает чужое желание, переводя автору удачу.
-
-    Правила те же, что у конверта: сумма положительная, удачи хватает,
-    повтор с тем же токеном не списывает второй раз. Своё желание
-    поддерживать нельзя — это был бы перевод самому себе.
-    """
-    if request_id is None:
-        raise DomainError("Не удалось подтвердить операцию. Обнови страницу.")
-    if amount is None or amount < 1:
-        raise DomainError("Укажи сумму больше нуля.")
-    note = (note or "").strip()
-    if len(note) > constants.MAX_NOTE:
-        raise DomainError(f"Записка длиннее {constants.MAX_NOTE} символов.")
-
-    already = WishSupport.objects.filter(
-        supporter=supporter, request_id=request_id
-    ).first()
-    if already is not None:
-        return already
-
-    with transaction.atomic():
-        wish = Wish.objects.select_related("author").filter(pk=wish_id).first()
-        if wish is None:
-            raise DomainError("Желание не найдено.")
-        if wish.status != Wish.Status.OPEN:
-            raise DomainError("Это желание уже исполнено.")
-        if wish.author_id == supporter.pk:
-            raise DomainError("Своё желание поддерживать не нужно.")
-
-        accounts = {
-            account.pk: account
-            for account in User.objects.select_for_update()
-            .filter(pk__in=[supporter.pk, wish.author_id])
-            .order_by("pk")
-        }
-        me = accounts.get(supporter.pk)
-        author = accounts.get(wish.author_id)
-        if me is None or author is None:
-            raise DomainError("Автор желания не найден.")
-
-        # Как и в send_envelope: сначала запись (в savepoint), потом перевод.
-        # Если вставка упрётся в уникальный индекс — параллельный запрос уже
-        # всё сделал, откатываем только вставку и возвращаем его результат.
-        try:
-            with transaction.atomic():
-                support = WishSupport.objects.create(
-                    wish=wish,
-                    supporter=me,
-                    amount=amount,
-                    note=note,
-                    request_id=request_id,
-                )
-        except IntegrityError:
-            return WishSupport.objects.get(
-                supporter=supporter, request_id=request_id
-            )
-
-        withdrawn = User.objects.filter(pk=me.pk, luck_balance__gte=amount).update(
-            luck_balance=F("luck_balance") - amount
-        )
-        if not withdrawn:
-            raise DomainError("Недостаточно удачи.")
-        User.objects.filter(pk=author.pk).update(
-            luck_balance=F("luck_balance") + amount
-        )
-
-    supporter.refresh_from_db(fields=["luck_balance"])
-    return support
-
-
-def wishes_with_totals(*, only_open: bool = True) -> list[dict]:
-    """Список желаний с суммой собранной поддержки.
-
-    annotate(Sum) превращается в SQL GROUP BY: один запрос на весь список.
-    Список ограничен: стена желаний не рассчитана на тысячи карточек.
-    """
-    queryset = Wish.objects.select_related("author").annotate(
-        total_support=Sum("supports__amount")
-    )
-    if only_open:
-        queryset = queryset.filter(status=Wish.Status.OPEN)
-    return [
-        {"wish": wish, "total": wish.total_support or 0}
-        for wish in queryset[: constants.WISHES_PAGE_SIZE]
-    ]

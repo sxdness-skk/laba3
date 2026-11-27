@@ -7,53 +7,54 @@
 <section id="donate">
   <span class="over">銭 &nbsp; / &nbsp; МОНЕТЫ</span>
   <h1>Тестовая оплата</h1>
-  <p class="form-note">
-    Баланс: {{ user.coin_balance }} монет. Это демонстрация: настоящих
-    платежей нет, «карта» проверяется только на формат и не сохраняется.
-  </p>
 
-  {% comment %}
-    autocomplete="off" на форме — чтобы браузер не подставлял настоящую карту.
-    Поля рисуются Django-формами: имя, id и классы создаются автоматически.
-  {% endcomment %}
-  <form id="payForm" class="post-panel" method="post" novalidate>
-    {% csrf_token %}
-    {{ form.request_id }}
-    <fieldset id="payFields">
-      <label for="{{ form.package.id_for_label }}">Пакет монет</label>
-      {{ form.package }}
-      {% if form.package.errors %}<p class="error">{{ form.package.errors|join:" " }}</p>{% endif %}
+  {% if gate %}
+    <div id="payGate">
+      <a href="{% url 'profile' %}">Войди для пополнения</a>
+    </div>
+  {% else %}
+    {% comment %}
+      autocomplete="off" — чтобы браузер не подставлял настоящую карту.
+      Поля рисует TopUpForm: формат номера, срока и CVC проверяется
+      и на клиенте (checkout.js), и на сервере (clean_* в форме).
+    {% endcomment %}
+    <form id="payForm" class="post-panel" method="post" autocomplete="off">
+      {% csrf_token %}
+      {{ form.request_id }}
 
-      <div class="demo-card">
-        <small>Демо-карта</small>
+      <fieldset id="payFields">
+        <label for="{{ form.package.id_for_label }}">Пакет монет</label>
+        {{ form.package }}
+        {% if form.package.errors %}<p class="error">{{ form.package.errors|join:" " }}</p>{% endif %}
 
-        <label for="{{ form.card_number.id_for_label }}">Номер карты</label>
-        {{ form.card_number }}
-        {% if form.card_number.errors %}<p class="error">{{ form.card_number.errors|join:" " }}</p>{% endif %}
+        <div class="demo-card">
+          <small>Демо-карта</small>
 
-        <div class="card-pair">
-          <div>
-            <label for="{{ form.expiry.id_for_label }}">Срок действия</label>
-            {{ form.expiry }}
-            {% if form.expiry.errors %}<p class="error">{{ form.expiry.errors|join:" " }}</p>{% endif %}
-          </div>
-          <div>
-            <label for="{{ form.cvc.id_for_label }}">CVC</label>
-            {{ form.cvc }}
-            {% if form.cvc.errors %}<p class="error">{{ form.cvc.errors|join:" " }}</p>{% endif %}
+          <label for="{{ form.card_number.id_for_label }}">Номер карты</label>
+          {{ form.card_number }}
+          {% if form.card_number.errors %}<p class="error">{{ form.card_number.errors|join:" " }}</p>{% endif %}
+
+          <div class="card-pair">
+            <div>
+              <label for="{{ form.expiry.id_for_label }}">Срок действия</label>
+              {{ form.expiry }}
+              {% if form.expiry.errors %}<p class="error">{{ form.expiry.errors|join:" " }}</p>{% endif %}
+            </div>
+            <div>
+              <label for="{{ form.cvc.id_for_label }}">CVC</label>
+              {{ form.cvc }}
+              {% if form.cvc.errors %}<p class="error">{{ form.cvc.errors|join:" " }}</p>{% endif %}
+            </div>
           </div>
         </div>
-      </div>
 
-      <button type="submit">Оплатить</button>
-      {% if form.non_field_errors %}
-        <p class="error">{{ form.non_field_errors|join:" " }}</p>
-      {% endif %}
-    </fieldset>
-  </form>
+        <button type="submit">Оплатить</button>
+      </fieldset>
+    </form>
+  {% endif %}
 </section>
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'js/checkout.js' %}" defer></script>
+{% if not gate %}<script src="{% static 'js/checkout.js' %}" defer></script>{% endif %}
 {% endblock %}
