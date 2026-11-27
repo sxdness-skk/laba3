@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Талисманы — Сад удачи{% endblock %}
+
+{% block content %}
+<section id="catalog">
+  <span class="over">お守り &nbsp; / &nbsp; КОЛЛЕКЦИЯ</span>
+  <h1>Талисманы</h1>
+  <p>Купи талисман за монеты и закрепи его в профиле.</p>
+
+  {% if discount %}
+    <p class="form-note">
+      Скидка 10 % активна: «Цзинь чань» закреплён в витрине профиля.
+    </p>
+  {% endif %}
+
+  <div id="cards" class="grid">
+    {% for offer in offers %}
+      <article>
+        <img class="charm-image"
+             src="{% static 'talismans/' %}{{ offer.talisman.image }}"
+             alt="{{ offer.talisman.name }}">
+        <small>{{ offer.talisman.rarity }}</small>
+        <h3>{{ offer.talisman.name }}</h3>
+        <p>{{ offer.talisman.description }}</p>
+        <p>{{ offer.talisman.effect }}</p>
+
+        {% if user.is_authenticated %}
+          {% if offer.owned %}
+            <p class="form-note">Куплено</p>
+          {% else %}
+            {% comment %}
+              Покупка — POST-запрос: код талисмана зашит в адрес, поэтому
+              подделать «какой товар купить» через форму нельзя.
+              Проверка цены и баланса — в services.buy_talisman.
+            {% endcomment %}
+            <form method="post" action="{% url 'buy' offer.talisman.code %}" class="card-buy">
+              {% csrf_token %}
+              <button type="submit">Купить за {{ offer.cost }} монет</button>
+            </form>
+          {% endif %}
+        {% else %}
+          <a class="button-link" href="{% url 'login' %}?next={% url 'catalog' %}">
+            Войти для покупки · {{ offer.cost }} монет
+          </a>
+        {% endif %}
+      </article>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

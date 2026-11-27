@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% load static %}
+{% load tz %}
+
+{% block title %}Красные конверты — Сад удачи{% endblock %}
+
+{% block content %}
+<section id="mail">
+  <span class="over">手紙 &nbsp; / &nbsp; ПОДАРКИ</span>
+  <h1>Красные конверты</h1>
+
+  <div class="post-layout">
+    {# ---------- Левая колонка: поиск получателя и отправка ---------- #}
+    <div class="post-panel">
+      <h2>Отправить конверт</h2>
+
+      {% comment %}
+        Поиск работает в двух режимах:
+          * без JavaScript — обычная отправка GET, результаты рисует сервер;
+          * с JavaScript — mail.js перехватывает submit и подгружает список
+            через /mail/search/, не перезагружая страницу.
+      {% endcomment %}
+      <form id="search-form" method="get" action="{% url 'mail' %}" data-mail-search>
+        <label for="{{ search_form.term.id_for_label }}">{{ search_form.term.label }}</label>
+        {{ search_form.term }}
+        <button type="submit">Найти</button>
+      </form>
+
+      <div id="search-results" aria-live="polite">
+        {% if term %}
+          {% for match in matches %}
+            <div class="person-row">
+              <a href="{% url 'player' match.pk %}">{{ match.display_name }}</a>
+              {# Ссылка выбирает получателя без JS: значение уходит в GET. #}
+              <a class="button-link"
+                 href="?term={{ term|urlencode }}&amp;recipient={{ match.pk }}">Выбрать</a>
+            </div>
+          {% empty %}
+            <p class="form-note">Никого не нашли. Проверь имя игрока.</p>
+          {% endfor %}
+        {% endif %}
+      </div>
+
+      {% comment %}
+        Форма отправки. Поля:
+          recipient — скрытый UUID получателя (его заполняет mail.js);
+          request_id — токен идемпотентности, он же защита от двойного списания;
+          amount / note — сумма и записка, их проверяет SendEnvelopeForm.
+      {% endcomment %}
+      <form id="gift-form" method="post" action="{% url 'send_envelope' %}">
+        {% csrf_token %}
+        {{ send_form.recipient }}
+        {{ send_form.request_id }}
+
+        <div id="gift-block"{% if not send_form.recipient.value %} hidden{% endif %}>
+          <h3><span id="recipient-name">{{ recipient_name|default:"Кому — выбери игрока" }}</span></h3>
+
+          <label for="{{ send_form.amount.id_for_label }}">{{ send_form.amount.label }}</label>
+          {{ send_form.amount }}
+          {% if send_form.amount.errors %}<p class="error">{{ send_form.amount.errors|join:" " }}</p>{% endif %}
+
+          <label for="{{ send_form.note.id_for_label }}">{{ send_form.note.label }}</label>
+          {{ send_form.note }}
+
+          <button type="submit">Отправить удачу</button>
+        </div>
+      </form>
+    </div>
+
+    {# ---------- Правая колонка: входящие ---------- #}
+    <div class="post-panel">
+      <h2>Входящие</h2>
+
+      {% for letter in letters %}
+        <article class="letter">
+          <a href="{% url 'player' letter.sender.pk %}">{{ letter.sender.display_name }}</a>
+          <p>+{{ letter.amount }} удачи</p>
+          {% if letter.note %}<p>{{ letter.note }}</p>{% endif %}
+          <small>{{ letter.created_at|localtime|date:"d.m.Y H:i" }}</small>
+        </article>
+      {% empty %}
+        <p class="form-note">Пока нет конвертов.</p>
+      {% endfor %}
+
+      {% if has_more %}
+        <a class="button-link" href="?before={{ next_cursor }}">Показать ещё</a>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'js/mail.js' %}" defer></script>
+{% endblock %}

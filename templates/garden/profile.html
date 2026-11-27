@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Профиль — Сад удачи{% endblock %}
+
+{% block content %}
+<section id="profile">
+  <span class="over">縁 &nbsp; / &nbsp; ЛИЧНЫЙ КАБИНЕТ</span>
+  <h1>Профиль</h1>
+
+  <div id="profileBody">
+    <div class="profile-heading">
+      <span class="profile-stamp" aria-hidden="true">縁</span>
+      <h2>{{ user.display_name }}</h2>
+    </div>
+
+    {# Балансы: значения берутся прямо из модели User. #}
+    <div class="balances">
+      <div><span>Удача</span><strong>{{ user.luck_balance }}</strong></div>
+      <div><span>Монеты</span><strong>{{ user.coin_balance }}</strong></div>
+    </div>
+
+    <p class="form-note">
+      Листков вытянуто: {{ draws_total }} ·
+      подарено удачи: {{ gifts_sent }} ·
+      получено: {{ gifts_received }}.
+    </p>
+
+    <h3>Закреплённые талисманы</h3>
+    <p class="form-note">
+      В витрине три слота. Закрепить можно только купленный талисман —
+      каждый слот отправляет отдельную форму.
+    </p>
+
+    <div class="pin-grid">
+      {% for slot in slots %}
+        <div class="pin-slot">
+          {% if slot.talisman %}
+            <img class="charm-image"
+                 src="{% static 'talismans/' %}{{ slot.talisman.image }}"
+                 alt="{{ slot.talisman.name }}">
+            <strong>{{ slot.talisman.name }}</strong>
+          {% else %}
+            <span class="empty-pin" aria-hidden="true">◇</span>
+            <span>Свободный слот</span>
+          {% endif %}
+
+          {% comment %}
+            Форма слота: скрытое поле slot (1–3) и список купленных
+            талисманов. {{ slot.form.talisman }} рисует <select>, а пустой
+            вариант «Снять талисман» позволяет очистить слот.
+          {% endcomment %}
+          <form method="post" action="{% url 'set_pin' %}">
+            {% csrf_token %}
+            {{ slot.form.slot }}
+            <label class="visually-hidden" for="{{ slot.form.talisman.id_for_label }}">
+              Талисман в слоте {{ slot.position }}
+            </label>
+            {{ slot.form.talisman }}
+            <button type="submit" class="secondary">Сохранить</button>
+          </form>
+        </div>
+      {% endfor %}
+    </div>
+
+    {# Коллекция: всё, что уже куплено. #}
+    <h3>Коллекция</h3>
+    {% if owned %}
+      <ul class="collection">
+        {% for talisman in owned %}
+          <li>{{ talisman.glyph }} {{ talisman.name }} <small>{{ talisman.rarity }}</small></li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="form-note">Пока пусто. Загляни в <a href="{% url 'catalog' %}">магазин талисманов</a>.</p>
+    {% endif %}
+
+    <div class="profile-actions">
+      <a href="{% url 'catalog' %}">Магазин талисманов</a>
+      <a href="{% url 'mail' %}">Красные конверты</a>
+      <a href="{% url 'donate' %}">Пополнить монеты</a>
+      <a href="{% url 'player' user.pk %}">Открыть публичный профиль</a>
+      {# Выход — только POST: так браузер не выйдет из аккаунта по случайной ссылке. #}
+      <form method="post" action="{% url 'logout' %}">
+        {% csrf_token %}
+        <button type="submit" class="secondary">Выйти</button>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}

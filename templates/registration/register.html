@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block title %}Регистрация — Сад удачи{% endblock %}
+
+{% block content %}
+<section id="register">
+  <span class="over">縁 &nbsp; / &nbsp; НОВЫЙ ИГРОК</span>
+  <h1>Регистрация</h1>
+
+  <div id="profileBody">
+    <form method="post" action="{% url 'register' %}">
+      {% csrf_token %}
+
+      {% if form.non_field_errors %}
+        <p class="error">{{ form.non_field_errors|join:" " }}</p>
+      {% endif %}
+
+      <label for="{{ form.display_name.id_for_label }}">{{ form.display_name.label }}</label>
+      {{ form.display_name }}
+      {% if form.display_name.errors %}<p class="error">{{ form.display_name.errors|join:" " }}</p>{% endif %}
+
+      <label for="{{ form.email.id_for_label }}">{{ form.email.label }}</label>
+      {{ form.email }}
+      {% if form.email.errors %}<p class="error">{{ form.email.errors|join:" " }}</p>{% endif %}
+      <p class="form-note">{{ form.email.help_text }}</p>
+
+      <label for="{{ form.password1.id_for_label }}">Пароль</label>
+      {{ form.password1 }}
+      {% if form.password1.errors %}<p class="error">{{ form.password1.errors|join:" " }}</p>{% endif %}
+      <p class="form-note">{{ form.password1.help_text }}</p>
+
+      <label for="{{ form.password2.id_for_label }}">Пароль ещё раз</label>
+      {{ form.password2 }}
+      {% if form.password2.errors %}<p class="error">{{ form.password2.errors|join:" " }}</p>{% endif %}
+
+      <button type="submit">Создать профиль</button>
+    </form>
+
+    <p class="form-note">
+      Уже есть аккаунт? <a href="{% url 'login' %}">Войти</a>.
+    </p>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Эн — Сад удачи{% endblock %}
+
+{% block content %}
+<section id="home">
+  <div class="hero">
+    <div class="intro">
+      <span class="over">御神籤 &nbsp; / &nbsp; ОМИКУДЗИ</span>
+      <h1>Твоя удача<br><i>на сегодня</i></h1>
+      <p>Вытяни бумажный листок с предсказанием.<br>Каждый день сад готовит новый ответ.</p>
+
+      {# today — настоящий листок на сегодня (если игрок уже вытянул). #}
+      {% if today %}
+        <p class="form-note">
+          Сегодняшний листок: <strong>{{ today.title }}</strong> · +{{ today.reward }} удачи.
+          Следующий — после полуночи по Владивостоку.
+        </p>
+      {% elif result %}
+        {# Запасной выход без JavaScript: результат пробного листка виден прямо здесь. #}
+        <p class="form-note">
+          Пробный листок: <strong>{{ result.title }}</strong> — {{ result.advice }}
+        </p>
+      {% endif %}
+
+      {% comment %}
+        Кнопка живёт в настоящей форме, поэтому работает и без JavaScript:
+        без скрипта она просто отправляет POST и открывает листок на сервере.
+        app.js перехватывает клик (preventDefault) и вместо отправки
+        показывает диалог с тремя листками.
+      {% endcomment %}
+      <form method="post" action="{% url 'draw' %}" class="draw-form">
+        {% csrf_token %}
+        <input type="hidden" name="slip" value="1">
+        <button id="draw" type="submit">
+          {% if today %}Посмотреть листок{% else %}Выбрать листок{% endif %}
+        </button>
+      </form>
+    </div>
+
+    <div class="art" aria-hidden="true">
+      <div class="sun"></div>
+      <div class="paper back"><strong>開運</strong></div>
+      <div class="paper front">
+        <small>おみくじ</small>
+        <strong>{% if today %}{{ today.sign }}{% else %}御籤{% endif %}</strong>
+        <em>幸</em>
+      </div>
+      <span class="artlabel">САД УДАЧИ &nbsp; · &nbsp; 御神籤</span>
+    </div>
+  </div>
+</section>
+
+{% comment %}
+  Диалог с листками.
+    card — листок, который надо показать: свежий ход (в том числе пробный)
+    или сегодняшний. result — признак, что ход был только что, тогда диалог
+    открывается автоматически (data-autoopen="1").
+    Класс dealing делает листки видимыми (правило в style.css),
+    revealed — «листок уже открыт».
+{% endcomment %}
+<dialog id="result"
+        class="dealing{% if card %} revealed{% endif %}"
+        data-autoopen="{% if result %}1{% else %}0{% endif %}"
+        aria-labelledby="pickTitle">
+  <form method="dialog"><button class="close" aria-label="Закрыть">×</button></form>
+
+  <h2 id="pickTitle">
+    {% if result %}Твой листок
+    {% elif today %}Твой листок на сегодня
+    {% else %}Выбери один листок{% endif %}
+  </h2>
+
+  {% comment %}
+    Форма выбора. Кнопки-листки отправляют форму; app.js успевает записать
+    номер листка в скрытое поле slip. Номер нужен только для анимации:
+    сам исход сервер выбирает случайно.
+  {% endcomment %}
+  <form id="draw-form" method="post" action="{% url 'draw' %}">
+    {% csrf_token %}
+    <input type="hidden" name="slip" id="slip-value" value="{% if card %}{{ card.slip }}{% else %}1{% endif %}">
+
+    <div class="lot-stage">
+      {% for number in "123" %}
+        <button type="submit"
+                class="lot{% if card and number == card.slip %} chosen{% endif %}"
+                data-slip="{{ number }}"
+                aria-label="Выбрать листок {{ number }}"
+                {% if card %}disabled{% endif %}>
+          <span class="fold">
+            <span class="reverse" aria-hidden="true">御籤</span>
+            <span class="face" aria-hidden="true">{% if card and number == card.slip %}{{ card.sign }}{% endif %}</span>
+          </span>
+        </button>
+      {% endfor %}
+
+      {% if card %}
+        <div id="reading">
+          <h2>{{ card.title }}</h2>
+          <p>{{ card.advice }}</p>
+          <small>
+            {% if card.reward is not None %}Удача за сегодня: +{{ card.reward }}
+            {% else %}Пробный листок · без начисления{% endif %}
+          </small>
+        </div>
+      {% endif %}
+    </div>
+
+    <div id="drawStatus">
+      {% if card.saved and today %}Следующий ежедневный листок — после полуночи по Владивостоку.{% endif %}
+    </div>
+  </form>
+
+  {% comment %}
+    Пробный листок: гостю — вместо настоящего, игроку — дополнительно.
+    Удача за него не начисляется.
+  {% endcomment %}
+  <form method="post" action="{% url 'draw' %}">
+    {% csrf_token %}
+    <input type="hidden" name="trial" value="1">
+    <input type="hidden" name="slip" value="1">
+    <button type="submit" class="secondary">Вытянуть пробный листок</button>
+  </form>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'js/app.js' %}" defer></script>
+{% endblock %}
